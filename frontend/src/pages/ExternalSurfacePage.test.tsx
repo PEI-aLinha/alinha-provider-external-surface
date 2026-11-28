@@ -80,6 +80,33 @@ describe('ExternalSurfacePage', () => {
     expect(JSON.parse(sent(api, 'PUT /external-surface/monitoring')?.[1].body as string)).toEqual({ authorized: true })
   })
 
+  it('asks the responsible person to authorize a changed domain before checking it again', async () => {
+    const changed: Monitoring = { ...ACTIVE, domain: 'acme.com', status: 'FAILED', lastError: 'domain_changed' }
+    const api = apiWith({
+      'GET /external-surface/monitoring': changed,
+      'GET /external-surface/evidence': [],
+      'PUT /external-surface/monitoring': { ...changed, status: 'PENDING', lastError: null },
+    })
+    render(api)
+
+    expect(await screen.findByText(/O domínio da organização mudou para/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Verificar agora' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByLabelText('Confirmo que a organização é titular deste domínio e autoriza a verificação.'))
+    fireEvent.click(screen.getByRole('button', { name: 'Autorizar o novo domínio' }))
+
+    await waitFor(() => expect(sent(api, 'PUT /external-surface/monitoring')).toBeDefined())
+  })
+
+  it('tells people who cannot activate that a changed domain waits for the responsible person', async () => {
+    render(apiWith({
+      'GET /external-surface/monitoring': { ...ACTIVE, domain: 'acme.com', status: 'FAILED', lastError: 'domain_changed' },
+      'GET /external-surface/evidence': [],
+    }), (_resource, action) => action !== 'activate')
+
+    expect(await screen.findByText(/Peça ao responsável da organização para autorizar a verificação de acme.com/))
+      .toBeInTheDocument()
+  })
+
   it('shows why an activation was refused', async () => {
     const refused = new ApiError(422, '/external-surface/monitoring', {
       type: 'about:blank', title: 'x', status: 422, code: 'DOMAIN_MISSING', detail: 'Indique primeiro o domínio da organização.',

@@ -49,6 +49,9 @@ class InvalidInput(val field: String, val reason: Reason) : RuntimeException(fie
 
 class AuthorizationRequired : RuntimeException()
 class DomainMissing : RuntimeException()
+
+/** The profile's domain is not the one the Designated Officer authorized (ADR 0009). */
+class DomainChanged : RuntimeException()
 class NotActive : RuntimeException()
 class CollectionRunning : RuntimeException()
 class TooSoon(val retryAfter: Duration) : RuntimeException()

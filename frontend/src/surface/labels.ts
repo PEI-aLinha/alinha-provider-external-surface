@@ -66,6 +66,7 @@ export const STATUS_LABEL: Record<NonNullable<Monitoring['status']>, string> = {
 const ERROR_TEXT: Record<string, string> = {
   domain_not_found: 'O domínio não existe na internet. Confirme o domínio na página Organização.',
   domain_missing: 'A organização ainda não tem domínio. Indique-o na página Organização.',
+  domain_changed: 'O domínio da organização mudou. O responsável tem de autorizar a verificação do novo domínio.',
   invalid_scope: 'O domínio ou os endereços indicados não são válidos. Reveja-os.',
   invalid_result: 'Recebemos uma resposta inesperada. Tente verificar de novo.',
   transient_error: 'O domínio não respondeu a tempo. Tente de novo dentro de alguns minutos.',

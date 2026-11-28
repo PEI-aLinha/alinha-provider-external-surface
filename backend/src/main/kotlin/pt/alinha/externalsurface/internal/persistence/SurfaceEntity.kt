@@ -38,6 +38,11 @@ class SurfaceEntity(@Id val id: UUID) : TenantOwnedEntity() {
     var activatedAt: Instant? = null
         protected set
 
+    /** The domain the Designated Officer authorized at activation (ADR 0009); checks run only while the profile's matches. */
+    @Column(name = "authorized_domain")
+    var authorizedDomain: String? = null
+        protected set
+
     @Enumerated(EnumType.STRING)
     var status: MonitoringStatus? = null
         protected set
@@ -82,10 +87,14 @@ class SurfaceEntity(@Id val id: UUID) : TenantOwnedEntity() {
         extraHostArray = hosts.toTypedArray()
     }
 
-    fun activate(at: Instant) {
+    fun activate(at: Instant, domain: String) {
         active = true
         activatedAt = at
+        authorizedDomain = domain
     }
+
+    /** Active, but the profile's domain is no longer the one authorized: nothing may be checked. */
+    fun awaitsAuthorizationOf(domain: String): Boolean = active && authorizedDomain != domain
 
     /**
      * Stops the checks. A check still running is abandoned, so its late result is never stored nor announced:

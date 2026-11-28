@@ -31,7 +31,8 @@ import java.util.UUID
 /**
  * Checks the organization's public domain from the internet: activation by the Designated Officer, extra hosts,
  * checks on request and every day, and what they find. The domain is read from the organization profile each time a
- * check starts, so a changed domain is used from the next check on.
+ * check starts, and checked only while it is the one the officer authorized (ADR 0009): after a change the checks
+ * pause, with `domain_changed`, until the officer activates them again for the new domain.
  */
 @Service
 class MonitoringService(
@@ -63,15 +64,23 @@ class MonitoringService(
         if (input.authorized != true) throw AuthorizationRequired()
         val domain = domain() ?: throw DomainMissing()
         val surface = surfaces.findFirstBy() ?: surfaces.save(SurfaceEntity(UUID.randomUUID()))
-        if (surface.active) return toView(surface, domain) to false
+        if (surface.active && !surface.awaitsAuthorizationOf(domain)) return toView(surface, domain) to false
+        // Active for another domain: this is the officer's declaration for the new one.
+        val previousDomain = surface.authorizedDomain?.takeIf { surface.active }
         val now = Instant.now(clock)
-        surface.activate(now)
+        surface.activate(now, domain)
         audit.record(
             "external-surface.activated", ENTITY_TYPE, surface.id.toString(),
-            mapOf("authorized" to true, "domain" to domain, "hosts" to surface.extraHosts),
+            buildMap {
+                put("authorized", true)
+                put("domain", domain)
+                put("hosts", surface.extraHosts)
+                previousDomain?.let { put("previousDomain", it) }
+            },
         )
         // Turning the checks off and on again does not skip the "check now" cooldown: the first check waits for it.
-        val cooldownEnd = surface.collectingSince?.plus(MANUAL_COOLDOWN)?.takeIf { it.isAfter(now) }
+        // A new domain is checked at once: the cooldown spares the old domain's servers, not the new one's.
+        val cooldownEnd = surface.collectingSince?.plus(MANUAL_COOLDOWN)?.takeIf { it.isAfter(now) && previousDomain == null }
         val tenantId = tenants.current().value
         if (!schedules.existsById(tenantId)) {
             schedules.save(SurfaceScheduleEntity(tenantId, cooldownEnd ?: now.plus(SCHEDULE_INTERVAL)))
@@ -124,13 +133,14 @@ class MonitoringService(
     @Transactional
     fun collectNow(): MonitoringView {
         val surface = surfaces.findFirstBy()?.takeIf { it.active } ?: throw NotActive()
+        val domain = domain() ?: throw DomainMissing()
+        if (surface.awaitsAuthorizationOf(domain)) throw DomainChanged()
         val now = Instant.now(clock)
         if (surface.isCollecting(now, COLLECTION_DEADLINE)) throw CollectionRunning()
         val last = surface.collectingSince
         if (last != null && last.plus(MANUAL_COOLDOWN).isAfter(now)) {
             throw TooSoon(Duration.between(now, last.plus(MANUAL_COOLDOWN)).withNanos(0).plusSeconds(1))
         }
-        val domain = domain() ?: throw DomainMissing()
         audit.record("external-surface.collection-requested", ENTITY_TYPE, surface.id.toString())
         startCollection(surface, domain, now, scheduled = false)
         return toView(surface, domain)
@@ -156,6 +166,11 @@ class MonitoringService(
         val domain = domain()
         if (domain == null) {
             fail(surface, null, DOMAIN_MISSING)
+            return
+        }
+        if (surface.awaitsAuthorizationOf(domain)) {
+            // Recorded once, not every day while it waits for the officer.
+            if (surface.lastError != DOMAIN_CHANGED) fail(surface, null, DOMAIN_CHANGED)
             return
         }
         audit.record("external-surface.collection-scheduled", ENTITY_TYPE, surface.id.toString())
@@ -278,16 +293,20 @@ class MonitoringService(
         surface.collecting(jobId, domain, hosts, now, scheduled)
     }
 
-    private fun toView(surface: SurfaceEntity?, domain: String?) = MonitoringView(
-        domain = domain,
-        active = surface?.active ?: false,
-        activatedAt = surface?.activatedAt,
-        status = surface?.status,
-        lastError = surface?.lastError,
-        lastCollectedAt = surface?.lastCollectedAt,
-        collectingSince = surface?.collectingSince,
-        hosts = surface?.extraHosts.orEmpty().map { HostView(it, domain != null && HostNames.isStrictSubdomain(it, domain)) },
-    )
+    private fun toView(surface: SurfaceEntity?, domain: String?): MonitoringView {
+        // Shown as soon as the profile changes, before the next check would record it.
+        val paused = surface != null && domain != null && surface.awaitsAuthorizationOf(domain)
+        return MonitoringView(
+            domain = domain,
+            active = surface?.active ?: false,
+            activatedAt = surface?.activatedAt,
+            status = if (paused) MonitoringStatus.FAILED else surface?.status,
+            lastError = if (paused) DOMAIN_CHANGED else surface?.lastError,
+            lastCollectedAt = surface?.lastCollectedAt,
+            collectingSince = surface?.collectingSince,
+            hosts = surface?.extraHosts.orEmpty().map { HostView(it, domain != null && HostNames.isStrictSubdomain(it, domain)) },
+        )
+    }
 
     @Suppress("UNCHECKED_CAST")
     private fun SurfaceEvidenceEntity.toView() = EvidenceView(
@@ -310,6 +329,7 @@ class MonitoringService(
         const val INVALID_RESULT = "invalid_result"
         const val GENERIC_ERROR = "collector_error"
         const val DOMAIN_MISSING = "domain_missing"
+        const val DOMAIN_CHANGED = "domain_changed"
 
         /** How often the schedule checks each active tenant. */
         val SCHEDULE_INTERVAL: Duration = Duration.ofHours(24)

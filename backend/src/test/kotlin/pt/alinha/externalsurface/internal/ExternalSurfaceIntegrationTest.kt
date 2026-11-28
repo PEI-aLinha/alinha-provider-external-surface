@@ -272,6 +272,39 @@ class ExternalSurfaceIntegrationTest {
         assertThat(lastJob().request.payload["scope"]).isEqualTo(mapOf("domain" to "acme.com", "hosts" to emptyList<String>()))
     }
 
+    @Test
+    fun `when the profile's domain changes after activation, the checks pause until the new one is authorized`() {
+        activate()
+        complete(lastJob().id, result())
+        val checked = myJobs().size
+        organization.domains[tenantId()] = "acme.com"
+
+        call("consultant") { mvc.get("$BASE/monitoring") { it() } }.andExpect {
+            jsonPath("$.domain") { value("acme.com") }
+            jsonPath("$.active") { value(true) }
+            jsonPath("$.status") { value("FAILED") }
+            jsonPath("$.lastError") { value("domain_changed") }
+        }
+        call("consultant") { mvc.post("$BASE/collections") { it() } }.andExpect {
+            status { isConflict() }
+            jsonPath("$.code") { value("DOMAIN_CHANGED") }
+        }
+        makeDue()
+        outsideRequest { scheduler.runDue() }
+        makeDue()
+        outsideRequest { scheduler.runDue() }
+        assertThat(myJobs()).hasSize(checked)
+        assertThat(audit("external-surface.collection-failed")).singleElement().asString().contains("domain_changed")
+
+        // Only the Designated Officer's new declaration resumes them, for the new domain.
+        activate("consultant").andExpect { status { isForbidden() } }
+        activate().andExpect { status { isAccepted() } }
+        assertThat(lastJob().request.payload["scope"]).isEqualTo(mapOf("domain" to "acme.com", "hosts" to emptyList<String>()))
+        assertThat(audit("external-surface.activated")).hasSize(2).anySatisfy {
+            assertThat(it).contains("\"domain\": \"acme.com\"", "\"previousDomain\": \"$DOMAIN\"")
+        }
+    }
+
     // -- results ------------------------------------------------------------------------------------------------
 
     @Test

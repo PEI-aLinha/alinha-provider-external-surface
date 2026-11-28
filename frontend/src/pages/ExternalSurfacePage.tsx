@@ -6,7 +6,7 @@ import { ActivationCard } from '../surface/ActivationCard'
 import { HostsEditor } from '../surface/HostsEditor'
 import { ResultsList } from '../surface/ResultsList'
 import { StatusCard } from '../surface/StatusCard'
-import { QUERY_KEY, RESOURCE, type Evidence, type Monitoring } from '../surface/types'
+import { DOMAIN_CHANGED, QUERY_KEY, RESOURCE, type Evidence, type Monitoring } from '../surface/types'
 
 /** While a check runs, ask again every few seconds. */
 const POLL_MS = 4000
@@ -35,10 +35,12 @@ function Monitored({ monitoring }: { monitoring: Monitoring }) {
   const { can } = useHost()
   const domain = monitoring.domain
   if (!domain) return <NoDomain />
-  if (!monitoring.active) {
+  // Active, but the profile now names another domain: nothing is checked until it is authorized (ADR 0009).
+  const domainChanged = monitoring.active && monitoring.lastError === DOMAIN_CHANGED
+  if (!monitoring.active || domainChanged) {
     return (
       <div className="flex flex-col gap-6">
-        <ActivationCard domain={domain} />
+        <ActivationCard domain={domain} domainChanged={domainChanged} />
         <Results status={monitoring.status ?? null} />
       </div>
     )

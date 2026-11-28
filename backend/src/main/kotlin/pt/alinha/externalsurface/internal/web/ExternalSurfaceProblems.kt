@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import pt.alinha.externalsurface.internal.AuthorizationRequired
 import pt.alinha.externalsurface.internal.CollectionRunning
+import pt.alinha.externalsurface.internal.DomainChanged
 import pt.alinha.externalsurface.internal.DomainMissing
 import pt.alinha.externalsurface.internal.InvalidInput
 import pt.alinha.externalsurface.internal.NotActive
@@ -42,6 +43,12 @@ class ExternalSurfaceProblems {
     fun domainMissing(e: DomainMissing) = problem(
         HttpStatus.UNPROCESSABLE_CONTENT, "DOMAIN_MISSING",
         "Indique primeiro o domínio da organização na página Organização.",
+    )
+
+    @ExceptionHandler
+    fun domainChanged(e: DomainChanged) = problem(
+        HttpStatus.CONFLICT, "DOMAIN_CHANGED",
+        "O domínio da organização mudou. O responsável tem de autorizar a verificação do novo domínio.",
     )
 
     @ExceptionHandler
