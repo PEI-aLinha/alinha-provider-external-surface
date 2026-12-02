@@ -19,7 +19,8 @@ class ExternalSurfacePluginTest {
 
     @Test
     fun `only the responsible person may activate the checks`() {
-        assertThat(manifest.rolePermissions.filterValues { "external-surface:activate" in it }.keys).containsExactly("responsible")    }
+        assertThat(manifest.rolePermissions.filterValues { "external-surface:activate" in it }.keys).containsExactly("responsible")
+    }
 
     @Test
     fun `analysts get nothing, as the external surface is never a task of theirs`() {
