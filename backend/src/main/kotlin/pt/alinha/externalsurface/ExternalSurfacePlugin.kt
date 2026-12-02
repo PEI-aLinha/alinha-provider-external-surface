@@ -21,7 +21,8 @@ class ExternalSurfacePlugin : AlinhaPlugin {
         rolePermissions = mapOf(
             // Only the organization's own responsible person vouches that the domain is theirs and may be checked.
             "responsible" to setOf(READ, MANAGE, ACTIVATE),
-            "analyst" to setOf(READ),
+            // No analyst: they see only the tasks assigned to them (PRODUCT.md, alinha#223), and activating or
+            // reading the external surface is none.
             "consultant" to setOf(READ, MANAGE),
         ),
         nav = listOf(

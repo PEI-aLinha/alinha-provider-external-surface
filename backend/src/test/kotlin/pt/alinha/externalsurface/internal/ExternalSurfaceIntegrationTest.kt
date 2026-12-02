@@ -72,7 +72,7 @@ class ExternalSurfaceIntegrationTest {
 
     @Test
     fun `before activation the page sees the profile's domain and nothing running`() {
-        call("analyst") { mvc.get("$BASE/monitoring") { it() } }.andExpect {
+        call("responsible") { mvc.get("$BASE/monitoring") { it() } }.andExpect {
             status { isOk() }
             jsonPath("$.domain") { value(DOMAIN) }
             jsonPath("$.active") { value(false) }
@@ -133,7 +133,7 @@ class ExternalSurfaceIntegrationTest {
     }
 
     @Test
-    fun `only the responsible person may activate, the consultant may manage, the analyst only reads`() {
+    fun `only the responsible person may activate, the consultant may manage, the analyst nothing`() {
         activate(role = "analyst").andExpect { status { isForbidden() } }
         activate(role = "consultant").andExpect { status { isForbidden() } }
         hosts("loja.acme.pt", role = "analyst").andExpect { status { isForbidden() } }
@@ -146,6 +146,15 @@ class ExternalSurfaceIntegrationTest {
     @Test
     fun `a role without the plugin's permissions sees nothing`() {
         call("registrant") { mvc.get("$BASE/monitoring") { it() } }.andExpect { status { isForbidden() } }
+    }
+
+    /** PRODUCT.md: the analyst sees only the tasks assigned to them, and the external surface is none (alinha#223). */
+    @Test
+    fun `an analyst sees neither the monitoring nor its results`() {
+        activate().andExpect { status { isAccepted() } }
+
+        call("analyst") { mvc.get("$BASE/monitoring") { it() } }.andExpect { status { isForbidden() } }
+        call("analyst") { mvc.get("$BASE/evidence") { it() } }.andExpect { status { isForbidden() } }
     }
 
     @Test
@@ -317,7 +326,7 @@ class ExternalSurfaceIntegrationTest {
             jsonPath("$.status") { value("ACTIVE") }
             jsonPath("$.lastCollectedAt") { exists() }
         }
-        call("analyst") { mvc.get("$BASE/evidence") { it() } }.andExpect {
+        call("responsible") { mvc.get("$BASE/evidence") { it() } }.andExpect {
             status { isOk() }
             jsonPath("$.length()") { value(3) }
             jsonPath("$[0].host") { value(DOMAIN) }
