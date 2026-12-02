@@ -28,6 +28,7 @@ class ExternalSurfaceProblems {
     fun invalid(e: InvalidInput) = validation(
         e.field,
         when (e.reason) {
+            InvalidInput.Reason.REQUIRED -> "Indique a lista de endereços."
             InvalidInput.Reason.NOT_A_HOST -> "Indique só o endereço, por exemplo loja.empresa.pt."
             InvalidInput.Reason.OUTSIDE_DOMAIN -> "Só pode juntar endereços do domínio da organização."
             InvalidInput.Reason.TOO_MANY -> "Pode juntar até ${HostNames.MAX_EXTRA} endereços."
