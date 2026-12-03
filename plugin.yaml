@@ -8,7 +8,7 @@ path: plugins/provider/external-surface
 publishes: [EvidenceCollected]        # pt.alinha.pluginapi (plugin-api), one per stored evidence mapped to controls
 consumes: [JobCompleted, JobFailed]   # results of the evidence.collect jobs this plugin dispatched
 permissions:      # RBAC resources; role mapping lives in ExternalSurfacePlugin.kt
-  - external-surface:read       # responsible, analyst, consultant: state and results
+  - external-surface:read       # responsible, consultant: state and results
   - external-surface:manage     # responsible, consultant: extra hosts, check now, deactivate
   - external-surface:activate   # responsible: authorize the checks of the organization's domain
 nav:              # menu entries; GET /api/plugins shows each one only to roles with its permission

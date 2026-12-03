@@ -23,6 +23,12 @@ class ExternalSurfacePluginTest {
     }
 
     @Test
+    fun `analysts get nothing, as the external surface is never a task of theirs`() {
+        // PRODUCT.md: the analyst sees only the tasks assigned to them (alinha#223).
+        assertThat(manifest.rolePermissions["analyst"].orEmpty()).isEmpty()
+    }
+
+    @Test
     fun `plugin yaml lists the same events and permissions`() {
         val yaml = generateSequence(Path.of("").toAbsolutePath()) { it.parent }
             .map { it.resolve("plugin.yaml") }.first { it.exists() }.readText()
