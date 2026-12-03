@@ -44,7 +44,7 @@ data class HostsInput(val hosts: List<String?>? = null)
 
 /** An invalid request field; [field] is its JSON path (`hosts[2]`). */
 class InvalidInput(val field: String, val reason: Reason) : RuntimeException(field) {
-    enum class Reason { NOT_A_HOST, OUTSIDE_DOMAIN, TOO_MANY }
+    enum class Reason { REQUIRED, NOT_A_HOST, OUTSIDE_DOMAIN, TOO_MANY }
 }
 
 class AuthorizationRequired : RuntimeException()

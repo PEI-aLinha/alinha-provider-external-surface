@@ -110,7 +110,8 @@ class MonitoringService(
     @Transactional
     fun setHosts(input: HostsInput): MonitoringView {
         val domain = domain() ?: throw DomainMissing()
-        val typed = input.hosts.orEmpty()
+        // A missing list is not an empty one: `{}` must not clear the saved hosts.
+        val typed = input.hosts ?: throw InvalidInput("hosts", InvalidInput.Reason.REQUIRED)
         val hosts = typed.mapIndexed { index, raw ->
             val host = raw?.let(HostNames::normalize) ?: throw InvalidInput("hosts[$index]", InvalidInput.Reason.NOT_A_HOST)
             if (!HostNames.isStrictSubdomain(host, domain)) throw InvalidInput("hosts[$index]", InvalidInput.Reason.OUTSIDE_DOMAIN)

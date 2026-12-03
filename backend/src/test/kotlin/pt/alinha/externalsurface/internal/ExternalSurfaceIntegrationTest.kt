@@ -253,6 +253,25 @@ class ExternalSurfaceIntegrationTest {
     }
 
     @Test
+    fun `a body without hosts is refused and keeps the saved hosts`() {
+        hosts("loja.acme.pt")
+        call("responsible") { auth ->
+            mvc.put("$BASE/hosts") {
+                auth()
+                contentType = MediaType.APPLICATION_JSON
+                content = "{}"
+            }
+        }.andExpect {
+            status { isUnprocessableContent() }
+            jsonPath("$.errors[0].field") { value("hosts") }
+        }
+        call("responsible") { mvc.get("$BASE/monitoring") { it() } }.andExpect {
+            jsonPath("$.hosts[0].hostname") { value("loja.acme.pt") }
+        }
+        hosts().andExpect { jsonPath("$.hosts.length()") { value(0) } } // an explicit empty list still clears them
+    }
+
+    @Test
     fun `at most ten extra hosts`() {
         hosts(*Array(11) { "h$it.acme.pt" }).andExpect {
             status { isUnprocessableContent() }
