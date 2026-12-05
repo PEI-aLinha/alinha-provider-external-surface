@@ -49,7 +49,7 @@ export function HostsEditor({ domain, hosts, canManage }: HostsEditorProps) {
         <Eyebrow as="h2">Outros endereços a verificar</Eyebrow>
         <span className="text-[0.8125rem] text-muted">{hosts.length}/{MAX_HOSTS}</span>
       </div>
-      <p className="text-[0.875rem] text-ink-soft">
+      <p className="text-[0.9375rem] text-ink-soft">
         Verificamos sempre {domain} e www.{domain}. Se a organização tem outros sites no mesmo domínio, como uma loja ou
         uma área de clientes, junte-os aqui.
       </p>
@@ -82,7 +82,7 @@ export function HostsEditor({ domain, hosts, canManage }: HostsEditorProps) {
           <Button type="submit" variant="secondary" disabled={!draft.trim() || save.isPending}>Juntar</Button>
         </form>
       )}
-      {save.error && <p role="alert" className="text-[0.875rem] font-semibold text-danger">{errorMessage(save.error)}</p>}
+      {save.error && <p role="alert" className="text-[0.8125rem] font-semibold text-danger">{errorMessage(save.error)}</p>}
     </Card>
   )
 }

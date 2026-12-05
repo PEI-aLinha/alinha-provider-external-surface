@@ -40,7 +40,7 @@ export function StatusCard({ monitoring, canManage }: StatusCardProps) {
         )}
       </div>
 
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[0.875rem]">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[0.9375rem]">
         <dt className="text-muted">Última verificação</dt>
         <dd className="text-ink">{formatDate(monitoring.lastCollectedAt)}</dd>
         <dt className="text-muted">Verificação automática</dt>
@@ -49,8 +49,8 @@ export function StatusCard({ monitoring, canManage }: StatusCardProps) {
         <dd className="text-ink">{formatDate(monitoring.activatedAt)}</dd>
       </dl>
 
-      {status === 'FAILED' && <p role="alert" className="text-[0.875rem] font-semibold text-danger">{errorText(monitoring.lastError)}</p>}
-      {actionError && <p role="alert" className="text-[0.875rem] font-semibold text-danger">{errorMessage(actionError)}</p>}
+      {status === 'FAILED' && <p role="alert" className="text-[0.8125rem] font-semibold text-danger">{errorText(monitoring.lastError)}</p>}
+      {actionError && <p role="alert" className="text-[0.8125rem] font-semibold text-danger">{errorMessage(actionError)}</p>}
 
       {canManage && (
         <div className="flex flex-wrap gap-3">
