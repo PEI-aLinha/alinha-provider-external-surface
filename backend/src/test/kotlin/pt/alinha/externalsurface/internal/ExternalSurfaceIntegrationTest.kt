@@ -622,11 +622,11 @@ class ExternalSurfaceIntegrationTest {
 
     private fun strengths() = jdbc.queryForList(
         "select strength from externalsurface.evidence where tenant_id = ?::uuid order by collected_at", String::class.java, tenant,
-    ).map(EvidenceStrength::valueOf)
+    ).requireNoNulls().map(EvidenceStrength::valueOf)
 
     private fun audit(action: String): List<String> = jdbc.queryForList(
         "select details::text from audit.audit_event where tenant_id = ?::uuid and action = ?", String::class.java, tenant, action,
-    )
+    ).requireNoNulls()
 
     private fun countEvidence(): Int = jdbc.queryForObject(
         "select count(*) from externalsurface.evidence where tenant_id = ?::uuid", Int::class.java, tenant,
