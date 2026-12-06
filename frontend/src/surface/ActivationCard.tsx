@@ -34,7 +34,7 @@ export function ActivationCard({ domain, domainChanged = false }: ActivationCard
   return (
     <Card className="flex max-w-[680px] flex-col gap-4 p-6">
       <Eyebrow as="h2">{domainChanged ? 'Autorizar o novo domínio' : 'Ativar a verificação'}</Eyebrow>
-      <div className="flex flex-col gap-2 text-[0.875rem] text-ink-soft">
+      <div className="flex flex-col gap-2 text-[0.9375rem] text-ink-soft">
         {domainChanged && (
           <p role="status" className="font-semibold text-ink">
             O domínio da organização mudou para {domain}. A verificação está parada até a autorizar para este domínio.
@@ -54,7 +54,7 @@ export function ActivationCard({ domain, domainChanged = false }: ActivationCard
         onSubmit={(event) => { event.preventDefault(); if (authorized) activate.mutate({ authorized: true }) }}>
         <Checkbox label="Confirmo que a organização é titular deste domínio e autoriza a verificação." checked={authorized}
           onChange={(event) => setAuthorized(event.target.checked)} />
-        {activate.error && <p role="alert" className="text-[0.875rem] font-semibold text-danger">{errorMessage(activate.error)}</p>}
+        {activate.error && <p role="alert" className="text-[0.8125rem] font-semibold text-danger">{errorMessage(activate.error)}</p>}
         <div>
           <Button type="submit" disabled={!authorized || activate.isPending}>
             {activate.isPending ? 'A ativar…' : domainChanged ? 'Autorizar o novo domínio' : 'Ativar verificação'}
