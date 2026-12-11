@@ -17,10 +17,10 @@ import pt.alinha.externalsurface.internal.domain.SurfaceCheck
 import java.time.LocalDate
 import java.time.ZoneId
 
-private val LISBON: ZoneId = ZoneId.of("Europe/Lisbon")
-private val EXTERNAL_SURFACE_READ = AssistantPermissionSpec("external-surface", "read")
+internal val LISBON: ZoneId = ZoneId.of("Europe/Lisbon")
+internal val EXTERNAL_SURFACE_READ = AssistantPermissionSpec("external-surface", "read")
 
-private val CHECK_LABELS = mapOf(
+internal val CHECK_LABELS = mapOf(
     SurfaceCheck.TLS_VERSION to "Versão de TLS",
     SurfaceCheck.TLS_LEGACY to "Versões antigas de TLS",
     SurfaceCheck.TLS_CERTIFICATE to "Certificado TLS",

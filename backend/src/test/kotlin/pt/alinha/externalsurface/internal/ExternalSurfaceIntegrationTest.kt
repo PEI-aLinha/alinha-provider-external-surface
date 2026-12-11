@@ -2,7 +2,10 @@ package pt.alinha.externalsurface.internal
 
 import pt.alinha.core.access.Permissions
 import pt.alinha.core.aigateway.AssistantCaller
+import pt.alinha.externalsurface.internal.assistant.ExternalSurfaceBriefing
 import pt.alinha.externalsurface.internal.assistant.GetExternalSurfaceStatusTool
+import pt.alinha.core.aigateway.BriefingSection
+import pt.alinha.core.aigateway.BriefingStatus
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -63,6 +66,7 @@ class ExternalSurfaceIntegrationTest {
     @Autowired private lateinit var tenants: TenantContext
     @Autowired private lateinit var events: ApplicationEvents
     @Autowired private lateinit var statusTool: GetExternalSurfaceStatusTool
+    @Autowired private lateinit var briefingProvider: ExternalSurfaceBriefing
 
     private lateinit var tenant: String
 
@@ -600,6 +604,70 @@ class ExternalSurfaceIntegrationTest {
         assertThat(status(granted = emptyArray())).isNull()
         assertThat(status(requestTenant = TenantId(UUID.randomUUID()))).isNull()
         assertThat(status(callerTenant = TenantId(UUID.randomUUID()))).isNull()
+    }
+
+    // -- the consultant's briefing (ADR 0024) -------------------------------------------------------------------
+
+    private fun briefing(
+        granted: Array<String> = arrayOf("external-surface:read"),
+        callerTenant: TenantId = tenantId(),
+        requestTenant: TenantId = tenantId(),
+    ): BriefingSection? = outsideRequest {
+        val caller = AssistantCaller(
+            callerTenant,
+            object : Permissions { override fun has(resource: String, action: String) = "$resource:$action" in granted },
+        )
+        tenants.runAs(requestTenant) { briefingProvider.briefingFor(caller) }
+    }
+
+    private fun BriefingSection.text() = items.joinToString("\n") { "${it.label}: ${it.value}" }
+
+    @Test
+    fun `the briefing says the checks are not active and suggests asking the client to authorize them`() {
+        val section = briefing()!!
+
+        assertThat(section.status).isEqualTo(BriefingStatus.NONE)
+        assertThat(section.text()).isEqualTo("Verificações: não ativas")
+        assertThat(section.nextActions.single().label).isEqualTo("Pedir ao cliente que autorize as verificações da superfície externa")
+        assertThat(section.nextActions.single().route).isEqualTo("integrations/external-surface")
+    }
+
+    @Test
+    fun `the briefing shows state, date and per-check counts, with a failing check asking for a review, never details or host names`() {
+        activate()
+        hosts("shop.$DOMAIN")
+        complete(lastJob().id, result())
+
+        val section = briefing()!!
+
+        assertThat(section.text()).contains("Verificações: ativas")
+            .contains("Estado da última verificação: concluída")
+            .contains("SPF: 1 em conformidade, 0 em falha, 0 sem resultado")
+            .contains("Certificado TLS: 0 em conformidade, 1 em falha, 0 sem resultado")
+            .contains("DNSSEC (recomendação): 1 em conformidade")
+            .doesNotContain("expired").doesNotContain("policy").doesNotContain("shop.")
+        assertThat(section.status).isEqualTo(BriefingStatus.ATTENTION)
+        assertThat(section.nextActions.map { it.label }).containsExactly("Rever as verificações da superfície externa em falha")
+    }
+
+    @Test
+    fun `the briefing asks to resolve a failed check run`() {
+        activate()
+        fail(lastJob().id, "domain_not_found")
+
+        val section = briefing()!!
+
+        assertThat(section.text()).contains("Estado da última verificação: falhou (domain_not_found)")
+        assertThat(section.nextActions.map { it.label }).containsExactly("Resolver a falha da verificação da superfície externa")
+    }
+
+    @Test
+    fun `the briefing is null without permission and for another organization`() {
+        activate()
+
+        assertThat(briefing(granted = emptyArray())).isNull()
+        assertThat(briefing(requestTenant = TenantId(UUID.randomUUID()))).isNull()
+        assertThat(briefing(callerTenant = TenantId(UUID.randomUUID()))).isNull()
     }
 
     // -- helpers ------------------------------------------------------------------------------------------------

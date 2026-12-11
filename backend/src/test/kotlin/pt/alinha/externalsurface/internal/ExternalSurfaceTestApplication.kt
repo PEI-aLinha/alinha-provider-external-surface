@@ -1,5 +1,6 @@
 package pt.alinha.externalsurface.internal
 
+import pt.alinha.externalsurface.internal.assistant.ExternalSurfaceBriefing
 import pt.alinha.externalsurface.internal.assistant.GetExternalSurfaceStatusTool
 import org.springframework.boot.SpringBootConfiguration
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
@@ -104,7 +105,7 @@ class FakeOrganizationApi(private val tenants: TenantContext) : OrganizationApi 
     HibernateTenantResolver::class, CorrelationIdFilter::class, ScopedCorrelationContext::class,
     AuditActor::class, JpaAuditTrail::class,
     ExternalSurfacePlugin::class, MonitoringService::class, SurfaceResultListener::class, SurfaceScheduler::class,
-    ExternalSurfaceApiImpl::class, GetExternalSurfaceStatusTool::class, ExternalSurfaceController::class, ExternalSurfaceProblems::class,
+    ExternalSurfaceApiImpl::class, GetExternalSurfaceStatusTool::class, ExternalSurfaceBriefing::class, ExternalSurfaceController::class, ExternalSurfaceProblems::class,
 )
 class ExternalSurfaceTestApplication {
     /** @Async listeners run on the caller's thread, so a test sees their effect as soon as the call returns. */
