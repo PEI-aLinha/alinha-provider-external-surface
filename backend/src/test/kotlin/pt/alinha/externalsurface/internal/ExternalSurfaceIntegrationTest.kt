@@ -1,5 +1,8 @@
 package pt.alinha.externalsurface.internal
 
+import pt.alinha.core.access.Permissions
+import pt.alinha.core.aigateway.AssistantCaller
+import pt.alinha.externalsurface.internal.assistant.GetExternalSurfaceStatusTool
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -59,6 +62,7 @@ class ExternalSurfaceIntegrationTest {
     @Autowired private lateinit var api: ExternalSurfaceApi
     @Autowired private lateinit var tenants: TenantContext
     @Autowired private lateinit var events: ApplicationEvents
+    @Autowired private lateinit var statusTool: GetExternalSurfaceStatusTool
 
     private lateinit var tenant: String
 
@@ -540,6 +544,62 @@ class ExternalSurfaceIntegrationTest {
         outsideRequest { scheduler.runDue() }
 
         assertThat(jdbc.queryForObject("select count(*) from externalsurface.collection_schedule where tenant_id = ?", Int::class.java, orphan)).isZero()
+    }
+
+    // -- assistant tool (ADR 0023) ------------------------------------------------------------------------------
+
+    private fun status(
+        granted: Array<String> = arrayOf("external-surface:read"),
+        callerTenant: TenantId = tenantId(),
+        requestTenant: TenantId = tenantId(),
+    ): String? = outsideRequest {
+        val caller = AssistantCaller(
+            callerTenant,
+            object : Permissions { override fun has(resource: String, action: String) = "$resource:$action" in granted },
+            "someone",
+        )
+        tenants.runAs(requestTenant) { statusTool.call(caller, emptyMap())?.facts }
+    }?.joinToString("\n") { "${it.label}: ${it.value}" }
+
+    @Test
+    fun `get_external_surface_status says the checks are not active before activation`() {
+        assertThat(status()).contains("Verificações da superfície externa: não ativas")
+            .contains("Domínio do perfil: $DOMAIN").doesNotContain("Estado da última verificação")
+    }
+
+    @Test
+    fun `get_external_surface_status shows state, date, hosts and per-check counts, never details`() {
+        activate()
+        hosts("shop.$DOMAIN")
+        complete(lastJob().id, result())
+
+        val text = status()!!
+
+        assertThat(text).contains("Verificações da superfície externa: ativas")
+            .contains("Outros servidores: shop.$DOMAIN")
+            .contains("Estado da última verificação: concluída")
+            .contains("Última verificação concluída: 20")
+            .contains("SPF: 1 em conformidade, 0 em falha, 0 sem resultado")
+            .contains("Certificado TLS: 0 em conformidade, 1 em falha, 0 sem resultado")
+            .contains("DNSSEC (recomendação): 1 em conformidade")
+            .doesNotContain("expired").doesNotContain("policy")
+    }
+
+    @Test
+    fun `get_external_surface_status shows a failed check's code`() {
+        activate()
+        fail(lastJob().id, "domain_not_found")
+
+        assertThat(status()).contains("Estado da última verificação: falhou (domain_not_found)")
+    }
+
+    @Test
+    fun `get_external_surface_status is null without permission and for another organization`() {
+        activate()
+
+        assertThat(status(granted = emptyArray())).isNull()
+        assertThat(status(requestTenant = TenantId(UUID.randomUUID()))).isNull()
+        assertThat(status(callerTenant = TenantId(UUID.randomUUID()))).isNull()
     }
 
     // -- helpers ------------------------------------------------------------------------------------------------
