@@ -41,6 +41,12 @@ apart or may pass: `timeout`, `check_error`, `dns_unavailable`, `unreachable`, `
 that does not exist), `not_public`, `no_modern_tls`, `no_expiry`, `probe_unavailable`. Deactivating, or authorizing a new
 domain, publishes `EvidenceWithdrawn`.
 
+Controls: `ControlMapping` reads which controls a check is evidence for from the evidence maps of every offered framework
+(`frameworks/<framework>/evidence-vN.yaml`: NIS2/QNRCS and essential practices), and stores the sum of their
+`mappingVersion` with each row. The informational checks `caa` and `dnssec` are mapped to `PR.SP-1-B`, but they are
+recommendations: only a pass is announced as `SATISFIED`. A failed one is stored and shown as advice, never published
+(so it cannot become a gap for an SME), and an unchecked one does not hold the control back for the other checks.
+
 ## Rules
 
 - Code, comments and commits in English; user-visible UI text in Portuguese.

@@ -57,6 +57,7 @@ class ExternalSurfaceIntegrationTest {
     }
 
     @Autowired private lateinit var mvc: MockMvc
+    @Autowired private lateinit var catalogues: pt.alinha.core.compliance.CatalogueRegistry
     @Autowired private lateinit var jdbc: JdbcTemplate
     @Autowired private lateinit var jobs: FakeJobDispatcher
     @Autowired private lateinit var results: FakeJobResults
@@ -360,7 +361,7 @@ class ExternalSurfaceIntegrationTest {
             jsonPath("$[0].host") { value(DOMAIN) }
             jsonPath("$[0].check") { value("dnssec") }
             jsonPath("$[0].informational") { value(true) }
-            jsonPath("$[0].controlIds.length()") { value(0) }
+            jsonPath("$[0].controlIds[0]") { value("PR.SP-1-B") }
             jsonPath("$[1].check") { value("spf") }
             jsonPath("$[1].details.policy") { value("fail") }
             jsonPath("$[2].host") { value("www.acme.pt") }
@@ -369,13 +370,16 @@ class ExternalSurfaceIntegrationTest {
             jsonPath("$[2].strength") { value("TECHNICALLY_VERIFIED") }
         }
         val announced = announcedFor(tenant)
-        assertThat(announced).hasSize(2)
-        assertThat(announced.map { it.outcome }).containsExactlyInAnyOrder(EvidenceOutcome.SATISFIED, EvidenceOutcome.NOT_SATISFIED)
+        assertThat(announced).hasSize(3)
+        assertThat(announced.map { it.outcome })
+            .containsExactlyInAnyOrder(EvidenceOutcome.SATISFIED, EvidenceOutcome.SATISFIED, EvidenceOutcome.NOT_SATISFIED)
         assertThat(announced).allSatisfy { assertThat(it.provider).isEqualTo("external-surface") }
         val certificate = announced.single { it.outcome == EvidenceOutcome.NOT_SATISFIED }
         val read = tenants.runAs(TenantId(UUID.fromString(tenant))) { api.evidence(certificate.evidenceId) }
         assertThat(read?.check).isEqualTo("tls_certificate")
-        assertThat(read?.controlIds).containsExactly("PR.SD-2-B")
+        // NIS2/QNRCS and essential practices: the provider reads the evidence maps of every offered framework.
+        assertThat(read?.controlIds).containsExactlyInAnyOrder("PR.SD-2-B", "EP.WEB-1")
+        assertThat(certificate.controlIds).containsExactlyInAnyOrder("PR.SD-2-B", "EP.WEB-1")
         assertThat(audit("external-surface.evidence-collected")).singleElement().asString()
             .contains("\"pass\": 2").contains("\"fail\": 1")
     }
@@ -388,8 +392,8 @@ class ExternalSurfaceIntegrationTest {
 
         // tls_certificate of www could not be checked: PR.SD-2-B cannot be said to be satisfied.
         assertThat(announcedFor(tenant).map { it.outcome to it.controlIds }).containsExactlyInAnyOrder(
-            EvidenceOutcome.SATISFIED to setOf("PR.SP-1-B"),
-            EvidenceOutcome.NOT_SATISFIED to setOf("PR.SD-2-B", "PR.SP-1-B"),
+            EvidenceOutcome.SATISFIED to setOf("PR.SP-1-B", "EP.EML-1"),
+            EvidenceOutcome.NOT_SATISFIED to setOf("PR.SD-2-B", "PR.SP-1-B", "EP.WEB-1"),
         )
         assertThat(countEvidence()).isEqualTo(4)
     }
@@ -427,7 +431,60 @@ class ExternalSurfaceIntegrationTest {
         )
 
         assertThat(announcedFor(tenant).map { it.controlIds })
-            .isEqualTo(if (satisfied) listOf(setOf("PR.SP-1-B")) else emptyList<Set<String>>())
+            .isEqualTo(if (satisfied) listOf(setOf("PR.SP-1-B", "EP.EML-1")) else emptyList<Set<String>>())
+    }
+
+    @Test
+    fun `an essential practices control gets the evidence too, not only NIS2`() {
+        activate()
+
+        complete(lastJob().id, result())
+
+        val announced = announcedFor(tenant)
+        assertThat(announced.flatMap { it.controlIds }).contains("EP.WEB-1", "EP.EML-1")
+        assertThat(mappingVersions()).containsOnly(catalogues.evidenceMappingVersion()).isNotEmpty()
+    }
+
+    @ParameterizedTest
+    @CsvSource("caa", "dnssec")
+    fun `a failed recommendation is stored and shown but never announced, so it cannot become a gap`(check: String) {
+        activate()
+
+        complete(
+            lastJob().id,
+            result() + mapOf(
+                "domainChecks" to listOf(
+                    mapOf("check" to "spf", "outcome" to "PASS", "details" to emptyMap<String, Any>()),
+                    mapOf("check" to check, "outcome" to "FAIL", "details" to emptyMap<String, Any>()),
+                ),
+                "hosts" to emptyList<Any>(),
+            ),
+        )
+
+        call("responsible") { mvc.get("$BASE/evidence") { it() } }.andExpect {
+            jsonPath("$.length()") { value(2) }
+        }
+        assertThat(countEvidence()).isEqualTo(2)
+        assertThat(announcedFor(tenant).map { it.outcome }).containsExactly(EvidenceOutcome.SATISFIED)
+    }
+
+    @ParameterizedTest
+    @CsvSource("caa", "dnssec")
+    fun `a recommendation that could not be checked does not stop the control from being satisfied`(check: String) {
+        activate()
+
+        complete(
+            lastJob().id,
+            result() + mapOf(
+                "domainChecks" to listOf(
+                    mapOf("check" to "spf", "outcome" to "PASS", "details" to emptyMap<String, Any>()),
+                    mapOf("check" to check, "outcome" to "UNKNOWN", "details" to mapOf("reason" to "dns_unavailable")),
+                ),
+                "hosts" to emptyList<Any>(),
+            ),
+        )
+
+        assertThat(announcedFor(tenant).map { it.controlIds }).containsExactly(setOf("PR.SP-1-B", "EP.EML-1"))
     }
 
     @Test
@@ -469,7 +526,8 @@ class ExternalSurfaceIntegrationTest {
         complete(job, result())
 
         assertThat(countEvidence()).isEqualTo(3)
-        assertThat(announcedFor(tenant)).hasSize(2)
+        // spf and dnssec passed, tls_certificate failed.
+        assertThat(announcedFor(tenant)).hasSize(3)
     }
 
     @Test
@@ -842,6 +900,10 @@ class ExternalSurfaceIntegrationTest {
     private fun countEvidence(): Int = jdbc.queryForObject(
         "select count(*) from externalsurface.evidence where tenant_id = ?::uuid", Int::class.java, tenant,
     )!!
+
+    private fun mappingVersions(): List<Int> = jdbc.queryForList(
+        "select mapping_version from externalsurface.evidence where tenant_id = ?::uuid", Int::class.java, tenant,
+    ).requireNoNulls()
 
     private fun scheduleCount(): Int = jdbc.queryForObject(
         "select count(*) from externalsurface.collection_schedule where tenant_id = ?::uuid", Int::class.java, tenant,

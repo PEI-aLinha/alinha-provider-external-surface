@@ -48,6 +48,7 @@ class MonitoringService(
     private val tenants: TenantContext,
     private val correlation: CorrelationContext,
     private val json: JsonMapper,
+    private val mapping: ControlMapping,
     private val clock: Clock = Clock.systemUTC(),
 ) {
 
@@ -208,6 +209,7 @@ class MonitoringService(
         } else {
             EvidenceStrength.TECHNICALLY_VERIFIED
         }
+        val mappingVersion = mapping.version()
         val stored = parsed.outcomes.map { outcome ->
             evidence.save(
                 SurfaceEvidenceEntity(
@@ -219,9 +221,9 @@ class MonitoringService(
                     check = outcome.check,
                     outcome = outcome.outcome,
                     details = json.writeValueAsString(outcome.details),
-                    controlIds = ControlMapping.controlsFor(outcome.check),
+                    controlIds = mapping.controlsFor(outcome.check),
                     strength = strength,
-                    mappingVersion = ControlMapping.VERSION,
+                    mappingVersion = mappingVersion,
                     collectedAt = now,
                 ),
             )
@@ -236,23 +238,26 @@ class MonitoringService(
                 "pass" to stored.count { it.outcome == Outcome.PASS },
                 "fail" to stored.count { it.outcome == Outcome.FAIL },
                 "unknown" to stored.count { it.outcome == Outcome.UNKNOWN },
-                "mappingVersion" to ControlMapping.VERSION,
+                "mappingVersion" to mappingVersion,
                 "strength" to strength.name,
             ),
         )
-        // UNKNOWN is not evidence of anything (it could not be checked), and recommendations map to no control. Nor can
+        // UNKNOWN is not evidence of anything (it could not be checked), and a failed recommendation is not announced. Nor can
         // a control be called satisfied while something that feeds it was not checked: a pass would answer a failure
         // that may still be there. The exception is an UNKNOWN the worker marks `byDesign` (it does not apply here, or
         // nothing could determine it): it can hide no failure.
-        val unchecked = parsed.outcomes.filter { it.outcome == Outcome.UNKNOWN && it.details["byDesign"] != true }
-            .flatMap { ControlMapping.controlsFor(it.check) }.toSet()
+        // A recommendation (caa, dnssec) that could not be checked hides no failure of its control: it is never one.
+        val unchecked = parsed.outcomes
+            .filter { it.outcome == Outcome.UNKNOWN && it.details["byDesign"] != true && !it.check.informational }
+            .flatMap { mapping.controlsFor(it.check) }.toSet()
         stored.filter { it.outcome != Outcome.UNKNOWN }.forEach {
             val controls = when {
                 it.outcome == Outcome.FAIL -> it.controlIds
                 parsed.truncated -> emptySet()
                 else -> it.controlIds - unchecked
             }
-            if (controls.isEmpty()) return@forEach
+            // A failed recommendation is shown to the organization, never announced: it must not become a gap.
+            if (controls.isEmpty() || !mapping.announces(it.check, it.outcome == Outcome.PASS)) return@forEach
             events.publishEvent(
                 EvidenceCollected(
                     tenantId = tenants.current(),
