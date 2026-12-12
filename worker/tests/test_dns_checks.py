@@ -34,7 +34,11 @@ def test_dmarc():
 def test_dkim_finds_a_common_selector_and_never_fails():
     found = FakeResolver({(f"selector2._domainkey.{D}", "TXT"): ("v=DKIM1; p=MIIB",)})
     assert outcome(dns_checks.dkim(found, D)) == ("PASS", {"selector": "selector2"})
-    assert outcome(dns_checks.dkim(FakeResolver(), D)) == ("UNKNOWN", {"reason": "no_known_selector"})
+    # Every selector answered and none has a key: the selector is another one, which nothing can find out.
+    assert outcome(dns_checks.dkim(FakeResolver(), D)) == ("UNKNOWN", {"reason": "no_known_selector", "byDesign": True})
+    # One selector unanswered: it may be the one that has the key, so this is not by design.
+    one_times_out = FakeResolver({(f"selector1._domainkey.{D}", "TXT"): TIMEOUT})
+    assert outcome(dns_checks.dkim(one_times_out, D)) == ("UNKNOWN", {"reason": "dns_unavailable"})
     everything_times_out = FakeResolver({(f"{s}._domainkey.{D}", "TXT"): TIMEOUT for s in dns_checks.DKIM_SELECTORS})
     assert outcome(dns_checks.dkim(everything_times_out, D)) == ("UNKNOWN", {"reason": "dns_unavailable"})
 
@@ -63,7 +67,10 @@ def test_mta_sts():
 
 
 def test_mta_sts_does_not_apply_without_mail():
-    assert outcome(dns_checks.mta_sts(FakeResolver(), FakeProbe(), D)) == ("UNKNOWN", {"reason": "no_mail"})
+    assert outcome(dns_checks.mta_sts(FakeResolver(), FakeProbe(), D)) == (
+        "UNKNOWN", {"reason": "no_mail", "byDesign": True})
+    unanswered = FakeResolver({(D, "MX"): TIMEOUT})
+    assert outcome(dns_checks.mta_sts(unanswered, FakeProbe(), D)) == ("UNKNOWN", {"reason": "dns_unavailable"})
 
 
 def test_caa_and_dnssec_are_read_from_dns():

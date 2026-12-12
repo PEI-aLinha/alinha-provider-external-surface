@@ -15,7 +15,7 @@ class ExternalSurfacePlugin : AlinhaPlugin {
         name = "External Surface",
         kind = PluginKind.PROVIDER,
         version = "0.1.0",
-        publishes = setOf("EvidenceCollected"),
+        publishes = setOf("EvidenceCollected", "EvidenceWithdrawn"),
         consumes = setOf("JobCompleted", "JobFailed"),
         permissions = setOf(READ, MANAGE, ACTIVATE),
         rolePermissions = mapOf(

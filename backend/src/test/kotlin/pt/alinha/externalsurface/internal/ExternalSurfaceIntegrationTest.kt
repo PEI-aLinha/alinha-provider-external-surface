@@ -3,6 +3,7 @@ package pt.alinha.externalsurface.internal
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.beans.factory.annotation.Autowired
@@ -32,6 +33,7 @@ import pt.alinha.externalsurface.api.ExternalSurfaceApi
 import pt.alinha.pluginapi.EvidenceCollected
 import pt.alinha.pluginapi.EvidenceOutcome
 import pt.alinha.pluginapi.EvidenceStrength
+import pt.alinha.pluginapi.EvidenceWithdrawn
 import pt.alinha.pluginapi.TenantId
 import java.time.Instant
 import java.util.UUID
@@ -372,6 +374,87 @@ class ExternalSurfaceIntegrationTest {
     }
 
     @Test
+    fun `a control with a host that could not be checked is not announced as satisfied, only its failures`() {
+        activate()
+
+        complete(lastJob().id, partialResult())
+
+        // tls_certificate of www could not be checked: PR.SD-2-B cannot be said to be satisfied.
+        assertThat(announcedFor(tenant).map { it.outcome to it.controlIds }).containsExactlyInAnyOrder(
+            EvidenceOutcome.SATISFIED to setOf("PR.SP-1-B"),
+            EvidenceOutcome.NOT_SATISFIED to setOf("PR.SD-2-B", "PR.SP-1-B"),
+        )
+        assertThat(countEvidence()).isEqualTo(4)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        // check, reason, byDesign, whether spf's pass still says PR.SP-1-B is satisfied
+        "dkim, no_known_selector, true, true",
+        "dkim, dns_unavailable, , false",
+        // An older worker says nothing about design.
+        "dkim, no_known_selector, , false",
+        "dmarc, not_zone_apex, true, true",
+        "dmarc, dns_unavailable, , false",
+        "dmarc, timeout, , false",
+        "dmarc, check_error, , false",
+    )
+    fun `only an unknown that is by design lets the other checks of a control say satisfied`(
+        unknown: String, reason: String, byDesign: Boolean?, satisfied: Boolean,
+    ) {
+        activate()
+        val details = buildMap<String, Any> {
+            put("reason", reason)
+            byDesign?.let { put("byDesign", it) }
+        }
+
+        complete(
+            lastJob().id,
+            result() + mapOf(
+                "domainChecks" to listOf(
+                    mapOf("check" to "spf", "outcome" to "PASS", "details" to emptyMap<String, Any>()),
+                    mapOf("check" to unknown, "outcome" to "UNKNOWN", "details" to details),
+                ),
+                "hosts" to emptyList<Any>(),
+            ),
+        )
+
+        assertThat(announcedFor(tenant).map { it.controlIds })
+            .isEqualTo(if (satisfied) listOf(setOf("PR.SP-1-B")) else emptyList<Set<String>>())
+    }
+
+    @Test
+    fun `a truncated check announces failures only`() {
+        activate()
+
+        complete(lastJob().id, result() + ("truncated" to true))
+
+        assertThat(announcedFor(tenant).map { it.outcome }).containsExactly(EvidenceOutcome.NOT_SATISFIED)
+    }
+
+    @Test
+    fun `deactivating withdraws the evidence`() {
+        activate()
+        complete(lastJob().id, result())
+        assertThat(withdrawals()).isEmpty()
+
+        call("consultant") { mvc.delete("$BASE/monitoring") { it() } }.andExpect { status { isNoContent() } }
+
+        assertThat(withdrawals().single().provider).isEqualTo("external-surface")
+    }
+
+    @Test
+    fun `authorizing a new domain withdraws the old domain's evidence`() {
+        activate()
+        complete(lastJob().id, result())
+        organization.domains[tenantId()] = "acme.com"
+
+        activate().andExpect { status { isAccepted() } }
+
+        assertThat(withdrawals()).hasSize(1)
+    }
+
+    @Test
     fun `a replayed result changes nothing`() {
         activate()
         val job = lastJob().id
@@ -590,6 +673,23 @@ class ExternalSurfaceIntegrationTest {
             ),
         ),
     )
+
+    private fun partialResult(): Map<String, Any?> {
+        fun check(id: String, outcome: String) = mapOf("check" to id, "outcome" to outcome, "details" to emptyMap<String, Any>())
+        return result() + mapOf(
+            "domainChecks" to listOf(check("spf", "PASS")),
+            "hosts" to listOf(
+                mapOf(
+                    "host" to DOMAIN, "role" to "primary",
+                    "checks" to listOf(check("tls_certificate", "PASS"), check("hsts", "FAIL")),
+                ),
+                mapOf("host" to "www.$DOMAIN", "role" to "www", "checks" to listOf(check("tls_certificate", "UNKNOWN"))),
+            ),
+        )
+    }
+
+    private fun withdrawals() =
+        events.stream(EvidenceWithdrawn::class.java).filter { it.tenantId.value.toString() == tenant }.toList()
 
     private fun put(jobId: UUID, result: Map<String, Any?>) {
         results.results[tenantId() to jobId] =

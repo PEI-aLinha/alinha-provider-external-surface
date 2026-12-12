@@ -33,6 +33,14 @@ Run the tests (from the main repo root):
 pnpm --filter @alinha/plugin-external-surface typecheck
 ```
 
+Events: a control is announced as satisfied (`EvidenceCollected`) only when every check that feeds it could run on every
+host: with an `UNKNOWN` (or a truncated result), only failures are announced for it. The exception is an `UNKNOWN` the
+worker marks `details.byDesign`: no DKIM key under any common selector (all of them answered), a domain that is not its
+own DNS zone, MTA-STS on a domain without mail. These still hold the control back, because their cause cannot be told
+apart or may pass: `timeout`, `check_error`, `dns_unavailable`, `unreachable`, `tls_invalid`, `no_address` (also a host
+that does not exist), `not_public`, `no_modern_tls`, `no_expiry`, `probe_unavailable`. Deactivating, or authorizing a new
+domain, publishes `EvidenceWithdrawn`.
+
 ## Rules
 
 - Code, comments and commits in English; user-visible UI text in Portuguese.

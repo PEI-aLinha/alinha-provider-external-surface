@@ -1,5 +1,6 @@
 package pt.alinha.externalsurface.internal
 
+import pt.alinha.externalsurface.api.Remediation
 import pt.alinha.externalsurface.internal.domain.MonitoringStatus
 import pt.alinha.externalsurface.internal.domain.Outcome
 import pt.alinha.pluginapi.EvidenceStrength
@@ -34,6 +35,8 @@ data class EvidenceView(
     val informational: Boolean,
     val strength: EvidenceStrength,
     val collectedAt: Instant,
+    /** What / why / how to fix it, only for a `FAIL` (api.RemediationGuide). */
+    val remediation: Remediation? = null,
 )
 
 /** `PUT /api/external-surface/monitoring`. */

@@ -8,7 +8,7 @@ import pt.alinha.externalsurface.internal.domain.SurfaceCheck
  * mapping by bumping [VERSION], never by editing it in place. Informational checks map to nothing.
  */
 object ControlMapping {
-    const val VERSION = 1
+    const val VERSION = 2
 
     private const val ENCRYPTED_ACCESS = "PR.SD-2-B"     // Encriptar o acesso a informação sensível
     private const val OUTBOUND_FLOWS = "PR.SD-2-E"       // Proteger toda a informação que sai da empresa

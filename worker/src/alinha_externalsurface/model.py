@@ -67,9 +67,12 @@ def failed(check: str, **details: Any) -> CheckResult:
     return CheckResult(check, Outcome.FAIL, dict(details))
 
 
-def unknown(check: str, reason: str) -> CheckResult:
-    return CheckResult(check, Outcome.UNKNOWN, {"reason": reason})
+def unknown(check: str, reason: str, *, by_design: bool = False) -> CheckResult:
+    """[by_design]: this check does not apply here, or nothing could ever determine it, so it can hide no failure.
+    Leave it False whenever the cause could be passing (timeout, no answer) or cannot be told apart: the core then
+    claims nothing is satisfied on the controls the check feeds."""
+    return CheckResult(check, Outcome.UNKNOWN, {"reason": reason, **({"byDesign": True} if by_design else {})})
 
 
-def unknown_for(checks: tuple[str, ...] | list[str], reason: str) -> list[CheckResult]:
-    return [unknown(check, reason) for check in checks]
+def unknown_for(checks: tuple[str, ...] | list[str], reason: str, *, by_design: bool = False) -> list[CheckResult]:
+    return [unknown(check, reason, by_design=by_design) for check in checks]

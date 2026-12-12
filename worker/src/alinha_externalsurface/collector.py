@@ -85,7 +85,7 @@ def _zone_apex(resolver: Resolver, domain: str) -> bool:
 
 def _domain(resolver: Resolver, probe: Probe, domain: str, is_zone_apex: bool) -> list[CheckResult]:
     if not is_zone_apex:
-        return unknown_for(DOMAIN_CHECKS, "not_zone_apex")
+        return unknown_for(DOMAIN_CHECKS, "not_zone_apex", by_design=True)
     return dns_checks.domain_checks(resolver, probe, domain)
 
 
@@ -97,8 +97,8 @@ def _host(probe: Probe, host: str, role: str, hosts: set[str], now: datetime) ->
     checks = _web_checks(role)
     try:
         address = probe.address(host)
-    except TransientError:
-        return None if role == "www" else unknown_for(checks, "no_address")
+    except TransientError:  # the lookup failed: www may well exist, so it is unread rather than left out
+        return unknown_for(checks, "no_address")
     except CollectorError as error:
         if error.code == "host_not_found":  # the name does not exist
             return None if role == "www" else unknown_for(checks, "no_address")

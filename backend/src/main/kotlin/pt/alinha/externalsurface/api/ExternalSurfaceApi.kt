@@ -29,4 +29,6 @@ data class SurfaceEvidence(
     val strength: EvidenceStrength,
     val mappingVersion: Int,
     val collectedAt: Instant,
+    /** How to fix it, set only when [outcome] is `FAIL` (deterministic text, see [RemediationGuide]). */
+    val remediation: Remediation? = null,
 )

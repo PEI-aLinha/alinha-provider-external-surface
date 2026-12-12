@@ -48,14 +48,15 @@ def test_extra_hosts_get_web_checks_without_security_txt():
     assert "security_txt" not in [c["check"] for c in extra["checks"]]
 
 
-def test_www_that_does_not_resolve_is_left_out_but_an_extra_host_is_unknown():
-    probe = FakeProbe({D: secure_host()})
+def test_a_www_whose_lookup_fails_is_unread_not_left_out():
+    probe = FakeProbe({D: secure_host()})  # any other name: the resolver does not answer
     result = run(probe=probe, scope={"hosts": ["loja.acme.pt"]})
-    assert [h["host"] for h in result["hosts"]] == [D, "loja.acme.pt"]
-    assert {c["details"]["reason"] for c in result["hosts"][1]["checks"]} == {"no_address"}
+    assert [h["host"] for h in result["hosts"]] == [D, f"www.{D}", "loja.acme.pt"]
+    for unread in result["hosts"][1:]:
+        assert all(c["details"] == {"reason": "no_address"} for c in unread["checks"])
 
 
-def test_a_name_that_does_not_exist_is_like_one_that_does_not_resolve():
+def test_a_www_that_does_not_exist_is_left_out_but_an_extra_host_is_unknown():
     missing = FakeHost(address=CollectorError("host_not_found", "x"))
     probe = FakeProbe({D: secure_host(), f"www.{D}": missing, "loja.acme.pt": missing})
     result = run(probe=probe, scope={"hosts": ["loja.acme.pt"]})
@@ -73,7 +74,7 @@ def test_a_host_on_a_private_address_is_not_contacted():
 
 def test_email_checks_need_the_zone_apex():
     result = run(resolver=FakeResolver({(D, "SOA"): ()}))
-    assert {c["details"]["reason"] for c in result["domainChecks"]} == {"not_zone_apex"}
+    assert all(c["details"] == {"reason": "not_zone_apex", "byDesign": True} for c in result["domainChecks"])
 
 
 def test_a_domain_that_does_not_exist_is_a_final_error():
@@ -89,7 +90,7 @@ def test_dns_that_does_not_answer_is_retried():
 
 def test_checks_past_the_budget_are_unknown():
     result = run(probe=FakeProbe({D: secure_host()}, delay=0.5), budget_s=0.05)
-    assert {c["details"]["reason"] for c in result["hosts"][0]["checks"]} == {"timeout"}
+    assert all(c["details"] == {"reason": "timeout"} for c in result["hosts"][0]["checks"])
 
 
 def test_a_broken_check_does_not_cost_the_others_their_results():

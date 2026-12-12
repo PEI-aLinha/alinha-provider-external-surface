@@ -5,7 +5,9 @@ kind: provider
 version: 0.1.0
 # Where this repo lives as a submodule inside the main repo (PEI-aLinha/alinha)
 path: plugins/provider/external-surface
-publishes: [EvidenceCollected]        # pt.alinha.pluginapi (plugin-api), one per stored evidence mapped to controls
+# pt.alinha.pluginapi (plugin-api): one EvidenceCollected per stored evidence mapped to controls; EvidenceWithdrawn on
+# deactivation or when a new domain is authorized
+publishes: [EvidenceCollected, EvidenceWithdrawn]
 consumes: [JobCompleted, JobFailed]   # results of the evidence.collect jobs this plugin dispatched
 permissions:      # RBAC resources; role mapping lives in ExternalSurfacePlugin.kt
   - external-surface:read       # responsible, consultant: state and results
