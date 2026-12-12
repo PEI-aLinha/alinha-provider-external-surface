@@ -14,12 +14,11 @@ permissions:
 
 jobs:
   ci:
-    # Coordinated change with the assistant read tools (root branch feat/agent-reads2): back to @main, in uses: and
-    # main-ref, once the root is merged.
-    uses: PEI-aLinha/alinha/.github/workflows/plugin-ci.yml@feat/agent-reads2
+    # Coordinated change with root branch feat/close-the-loop: back to @main, in uses: and main-ref, once the root is merged.
+    uses: PEI-aLinha/alinha/.github/workflows/plugin-ci.yml@feat/close-the-loop
     with:
-      main-ref: feat/agent-reads2
       plugin-path: plugins/provider/external-surface
+      main-ref: feat/close-the-loop
       gradle-project: external-surface
       npm-package: "@alinha/plugin-external-surface"
     secrets:
