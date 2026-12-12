@@ -2,6 +2,7 @@ package pt.alinha.externalsurface.internal
 
 import pt.alinha.core.access.Permissions
 import pt.alinha.core.aigateway.AssistantCaller
+import pt.alinha.externalsurface.internal.assistant.GetExternalSurfaceFixesTool
 import pt.alinha.externalsurface.internal.assistant.GetExternalSurfaceStatusTool
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -33,6 +34,7 @@ import pt.alinha.core.jobs.JobResult
 import pt.alinha.core.jobs.JobStatus
 import pt.alinha.core.tenant.TenantContext
 import pt.alinha.externalsurface.api.ExternalSurfaceApi
+import pt.alinha.externalsurface.api.RemediationGuide
 import pt.alinha.pluginapi.EvidenceCollected
 import pt.alinha.pluginapi.EvidenceOutcome
 import pt.alinha.pluginapi.EvidenceStrength
@@ -65,6 +67,7 @@ class ExternalSurfaceIntegrationTest {
     @Autowired private lateinit var tenants: TenantContext
     @Autowired private lateinit var events: ApplicationEvents
     @Autowired private lateinit var statusTool: GetExternalSurfaceStatusTool
+    @Autowired private lateinit var fixesTool: GetExternalSurfaceFixesTool
 
     private lateinit var tenant: String
 
@@ -683,6 +686,54 @@ class ExternalSurfaceIntegrationTest {
         assertThat(status(granted = emptyArray())).isNull()
         assertThat(status(requestTenant = TenantId(UUID.randomUUID()))).isNull()
         assertThat(status(callerTenant = TenantId(UUID.randomUUID()))).isNull()
+    }
+
+    // -- assistant fixes tool (ADR 0023): the guide's advice for what fails, never generated -----------------------
+
+    private fun fixes(
+        granted: Array<String> = arrayOf("external-surface:read"),
+        callerTenant: TenantId = tenantId(),
+        requestTenant: TenantId = tenantId(),
+    ): String? = outsideRequest {
+        val caller = AssistantCaller(
+            callerTenant,
+            object : Permissions { override fun has(resource: String, action: String) = "$resource:$action" in granted },
+            "someone",
+        )
+        tenants.runAs(requestTenant) { fixesTool.call(caller, emptyMap())?.facts }
+    }?.joinToString("\n") { "${it.label}: ${it.value}" }
+
+    @Test
+    fun `get_external_surface_fixes gives the remediation of each failing check, never hosts or details`() {
+        activate()
+        complete(lastJob().id, result())
+
+        val text = fixes()!!
+        val tls = RemediationGuide.forCheck("tls_certificate")!!
+
+        assertThat(text).contains("Certificado TLS: 1 servidor(es) em falha. ${tls.what} Porquê: ${tls.why} Como corrigir: ${tls.how}")
+            .doesNotContain("SPF").doesNotContain("DNSSEC")
+            .doesNotContain(DOMAIN).doesNotContain("expired")
+    }
+
+    @Test
+    fun `get_external_surface_fixes is null when nothing fails, or nothing is active`() {
+        assertThat(fixes()).isNull()
+
+        activate()
+        complete(lastJob().id, partialResult() + mapOf("hosts" to emptyList<Any>()))
+
+        assertThat(fixes()).isNull()
+    }
+
+    @Test
+    fun `get_external_surface_fixes is null without permission and for another organization`() {
+        activate()
+        complete(lastJob().id, result())
+
+        assertThat(fixes(granted = emptyArray())).isNull()
+        assertThat(fixes(requestTenant = TenantId(UUID.randomUUID()))).isNull()
+        assertThat(fixes(callerTenant = TenantId(UUID.randomUUID()))).isNull()
     }
 
     // -- helpers ------------------------------------------------------------------------------------------------
