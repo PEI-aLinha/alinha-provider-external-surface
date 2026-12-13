@@ -256,3 +256,28 @@ describe('groupResults', () => {
     expect(groupResults([])).toEqual([])
   })
 })
+
+describe('ExternalSurfacePage AI questions', () => {
+  const assistant = {
+    'POST /assistant/conversations': { id: 'c1', messages: [] },
+    'POST /assistant/conversations/c1/messages': { id: 'c1', messages: [{ role: 'assistant', text: 'Resposta da IA.', sources: [], organizationSources: [], notAnswered: false, heldForReview: false, createdAt: '2026-12-14T10:00:00Z' }] },
+  }
+
+  it('sends the question clicked to the assistant, also for someone who can only read', async () => {
+    const api = apiWith({ 'GET /external-surface/monitoring': ACTIVE, 'GET /external-surface/evidence': EVIDENCE, ...assistant })
+    render(api, (resource, action) => (resource === 'conversation' && action === 'write') || action === 'read')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'O que corrijo primeiro?' }))
+
+    expect(await screen.findByText('Resposta da IA.')).toBeInTheDocument()
+    const call = api.mock.calls.find(([path]) => path === '/assistant/conversations/c1/messages')!
+    expect(JSON.parse((call[1] as RequestInit).body as string).text).toMatch(/corrigir primeiro/)
+  })
+
+  it('does not offer it to someone who may not use the assistant', async () => {
+    render(apiWith({ 'GET /external-surface/monitoring': ACTIVE, 'GET /external-surface/evidence': EVIDENCE }), (resource) => resource !== 'conversation')
+
+    await screen.findByText('O que encontrámos')
+    expect(screen.queryByRole('button', { name: 'O que corrijo primeiro?' })).not.toBeInTheDocument()
+  })
+})

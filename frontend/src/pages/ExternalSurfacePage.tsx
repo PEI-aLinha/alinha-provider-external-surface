@@ -2,11 +2,17 @@ import { Globe } from 'lucide-react'
 import { Link, useLocation } from 'react-router'
 import { useApiQuery, useHost } from '@alinha/plugin-sdk'
 import { buttonClass, EmptyState, ErrorState, PageHeader, SkeletonRows } from '@alinha/ui'
+import { PageAi, type AiQuestion } from '../PageAi'
 import { ActivationCard } from '../surface/ActivationCard'
 import { HostsEditor } from '../surface/HostsEditor'
 import { ResultsList } from '../surface/ResultsList'
 import { StatusCard } from '../surface/StatusCard'
 import { DOMAIN_CHANGED, QUERY_KEY, RESOURCE, type Evidence, type Monitoring } from '../surface/types'
+
+const AI_QUESTIONS: readonly [AiQuestion, ...AiQuestion[]] = [
+  { label: 'Explicar estes resultados com IA', question: 'Explica-me, em linguagem simples, o que significam os resultados da verificação da superfície externa (site e email) da minha organização.' },
+  { label: 'O que corrijo primeiro?', question: 'Dos resultados da verificação da superfície externa, o que devo corrigir primeiro e porquê? Responde com pontos curtos.' },
+]
 
 /** While a check runs, ask again every few seconds. */
 const POLL_MS = 4000
@@ -91,7 +97,10 @@ function Results({ status }: { status: Monitoring['status'] }) {
       ) : evidence.data.length === 0 ? (
         <p className="text-ink-soft">Os resultados aparecem aqui quando a primeira verificação terminar.</p>
       ) : (
-        <ResultsList evidence={evidence.data} />
+        <>
+          <PageAi questions={AI_QUESTIONS} className="mb-0" />
+          <ResultsList evidence={evidence.data} />
+        </>
       )}
     </section>
   )
