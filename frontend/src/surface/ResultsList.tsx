@@ -1,6 +1,7 @@
 import { CircleCheck, CircleHelp, CircleX, TriangleAlert } from 'lucide-react'
 import { Badge, Card, Eyebrow } from '@alinha/ui'
 import { CHECK_LABEL, CHECK_WHY, detailText, OUTCOME_LABEL, reasonText, RECOMMENDATION_LABEL, STRENGTH_LABEL } from './labels'
+import { RemediationBlock } from './RemediationBlock'
 import type { Check, Evidence } from './types'
 
 const ICON = {
@@ -67,6 +68,7 @@ function ResultRow({ item }: { item: Evidence }) {
             {detail}
           </p>
         )}
+        {item.outcome === 'FAIL' && item.remediation && <RemediationBlock remediation={item.remediation} />}
         {!item.informational && item.outcome !== 'UNKNOWN' && STRENGTH_LABEL[item.strength] && (
           <p className="mt-1 text-[0.75rem] text-muted">{STRENGTH_LABEL[item.strength]}</p>
         )}

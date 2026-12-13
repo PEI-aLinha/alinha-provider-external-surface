@@ -14,7 +14,7 @@ data class CheckOutcome(
     val details: Map<String, Any>,
 )
 
-data class SurfaceResult(val domain: String, val outcomes: List<CheckOutcome>)
+data class SurfaceResult(val domain: String, val outcomes: List<CheckOutcome>, val truncated: Boolean)
 
 class InvalidSurfaceResult(message: String) : RuntimeException(message)
 
@@ -34,7 +34,7 @@ object SurfaceResultParser {
         if (result == null) fail("no result")
         if (result["schema"] != SCHEMA) fail("unknown result schema")
         if (result["domain"] != domain) fail("another domain")
-        if (result["truncated"] !is Boolean) fail("truncated is not a boolean")
+        val truncated = result["truncated"] as? Boolean ?: fail("truncated is not a boolean")
         val domainChecks = result["domainChecks"] as? List<*> ?: fail("domainChecks is not a list")
         val hosts = result["hosts"] as? List<*> ?: fail("hosts is not a list")
         if (hosts.size > HostNames.MAX_HOSTS) fail("too many hosts")
@@ -44,7 +44,7 @@ object SurfaceResultParser {
         val outcomes = checks(domainChecks, domain, HostRole.PRIMARY, CheckKind.DOMAIN) +
             hosts.flatMap { host(it, allowed) }
         if (outcomes.distinctBy { it.host to it.check }.size != outcomes.size) fail("a host or check is repeated")
-        return SurfaceResult(domain, outcomes)
+        return SurfaceResult(domain, outcomes, truncated)
     }
 
     private fun host(value: Any?, allowed: Map<String, HostRole>): List<CheckOutcome> {

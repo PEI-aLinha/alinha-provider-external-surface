@@ -2,10 +2,12 @@ package pt.alinha.externalsurface.internal
 
 import pt.alinha.core.access.Permissions
 import pt.alinha.core.aigateway.AssistantCaller
+import pt.alinha.externalsurface.internal.assistant.GetExternalSurfaceFixesTool
 import pt.alinha.externalsurface.internal.assistant.GetExternalSurfaceStatusTool
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.beans.factory.annotation.Autowired
@@ -32,9 +34,11 @@ import pt.alinha.core.jobs.JobResult
 import pt.alinha.core.jobs.JobStatus
 import pt.alinha.core.tenant.TenantContext
 import pt.alinha.externalsurface.api.ExternalSurfaceApi
+import pt.alinha.externalsurface.api.RemediationGuide
 import pt.alinha.pluginapi.EvidenceCollected
 import pt.alinha.pluginapi.EvidenceOutcome
 import pt.alinha.pluginapi.EvidenceStrength
+import pt.alinha.pluginapi.EvidenceWithdrawn
 import pt.alinha.pluginapi.TenantId
 import java.time.Instant
 import java.util.UUID
@@ -53,6 +57,7 @@ class ExternalSurfaceIntegrationTest {
     }
 
     @Autowired private lateinit var mvc: MockMvc
+    @Autowired private lateinit var catalogues: pt.alinha.core.compliance.CatalogueRegistry
     @Autowired private lateinit var jdbc: JdbcTemplate
     @Autowired private lateinit var jobs: FakeJobDispatcher
     @Autowired private lateinit var results: FakeJobResults
@@ -63,6 +68,7 @@ class ExternalSurfaceIntegrationTest {
     @Autowired private lateinit var tenants: TenantContext
     @Autowired private lateinit var events: ApplicationEvents
     @Autowired private lateinit var statusTool: GetExternalSurfaceStatusTool
+    @Autowired private lateinit var fixesTool: GetExternalSurfaceFixesTool
 
     private lateinit var tenant: String
 
@@ -355,7 +361,7 @@ class ExternalSurfaceIntegrationTest {
             jsonPath("$[0].host") { value(DOMAIN) }
             jsonPath("$[0].check") { value("dnssec") }
             jsonPath("$[0].informational") { value(true) }
-            jsonPath("$[0].controlIds.length()") { value(0) }
+            jsonPath("$[0].controlIds[0]") { value("PR.SP-1-B") }
             jsonPath("$[1].check") { value("spf") }
             jsonPath("$[1].details.policy") { value("fail") }
             jsonPath("$[2].host") { value("www.acme.pt") }
@@ -364,15 +370,152 @@ class ExternalSurfaceIntegrationTest {
             jsonPath("$[2].strength") { value("TECHNICALLY_VERIFIED") }
         }
         val announced = announcedFor(tenant)
-        assertThat(announced).hasSize(2)
-        assertThat(announced.map { it.outcome }).containsExactlyInAnyOrder(EvidenceOutcome.SATISFIED, EvidenceOutcome.NOT_SATISFIED)
+        assertThat(announced).hasSize(3)
+        assertThat(announced.map { it.outcome })
+            .containsExactlyInAnyOrder(EvidenceOutcome.SATISFIED, EvidenceOutcome.SATISFIED, EvidenceOutcome.NOT_SATISFIED)
         assertThat(announced).allSatisfy { assertThat(it.provider).isEqualTo("external-surface") }
         val certificate = announced.single { it.outcome == EvidenceOutcome.NOT_SATISFIED }
         val read = tenants.runAs(TenantId(UUID.fromString(tenant))) { api.evidence(certificate.evidenceId) }
         assertThat(read?.check).isEqualTo("tls_certificate")
-        assertThat(read?.controlIds).containsExactly("PR.SD-2-B")
+        // NIS2/QNRCS and essential practices: the provider reads the evidence maps of every offered framework.
+        assertThat(read?.controlIds).containsExactlyInAnyOrder("PR.SD-2-B", "EP.WEB-1")
+        assertThat(certificate.controlIds).containsExactlyInAnyOrder("PR.SD-2-B", "EP.WEB-1")
         assertThat(audit("external-surface.evidence-collected")).singleElement().asString()
             .contains("\"pass\": 2").contains("\"fail\": 1")
+    }
+
+    @Test
+    fun `a control with a host that could not be checked is not announced as satisfied, only its failures`() {
+        activate()
+
+        complete(lastJob().id, partialResult())
+
+        // tls_certificate of www could not be checked: PR.SD-2-B cannot be said to be satisfied.
+        assertThat(announcedFor(tenant).map { it.outcome to it.controlIds }).containsExactlyInAnyOrder(
+            EvidenceOutcome.SATISFIED to setOf("PR.SP-1-B", "EP.EML-1"),
+            EvidenceOutcome.NOT_SATISFIED to setOf("PR.SD-2-B", "PR.SP-1-B", "EP.WEB-1"),
+        )
+        assertThat(countEvidence()).isEqualTo(4)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        // check, reason, byDesign, whether spf's pass still says PR.SP-1-B is satisfied
+        "dkim, no_known_selector, true, true",
+        "dkim, dns_unavailable, , false",
+        // An older worker says nothing about design.
+        "dkim, no_known_selector, , false",
+        "dmarc, not_zone_apex, true, true",
+        "dmarc, dns_unavailable, , false",
+        "dmarc, timeout, , false",
+        "dmarc, check_error, , false",
+    )
+    fun `only an unknown that is by design lets the other checks of a control say satisfied`(
+        unknown: String, reason: String, byDesign: Boolean?, satisfied: Boolean,
+    ) {
+        activate()
+        val details = buildMap<String, Any> {
+            put("reason", reason)
+            byDesign?.let { put("byDesign", it) }
+        }
+
+        complete(
+            lastJob().id,
+            result() + mapOf(
+                "domainChecks" to listOf(
+                    mapOf("check" to "spf", "outcome" to "PASS", "details" to emptyMap<String, Any>()),
+                    mapOf("check" to unknown, "outcome" to "UNKNOWN", "details" to details),
+                ),
+                "hosts" to emptyList<Any>(),
+            ),
+        )
+
+        assertThat(announcedFor(tenant).map { it.controlIds })
+            .isEqualTo(if (satisfied) listOf(setOf("PR.SP-1-B", "EP.EML-1")) else emptyList<Set<String>>())
+    }
+
+    @Test
+    fun `an essential practices control gets the evidence too, not only NIS2`() {
+        activate()
+
+        complete(lastJob().id, result())
+
+        val announced = announcedFor(tenant)
+        assertThat(announced.flatMap { it.controlIds }).contains("EP.WEB-1", "EP.EML-1")
+        assertThat(mappingVersions()).containsOnly(catalogues.evidenceMappingVersion()).isNotEmpty()
+    }
+
+    @ParameterizedTest
+    @CsvSource("caa", "dnssec")
+    fun `a failed recommendation is stored and shown but never announced, so it cannot become a gap`(check: String) {
+        activate()
+
+        complete(
+            lastJob().id,
+            result() + mapOf(
+                "domainChecks" to listOf(
+                    mapOf("check" to "spf", "outcome" to "PASS", "details" to emptyMap<String, Any>()),
+                    mapOf("check" to check, "outcome" to "FAIL", "details" to emptyMap<String, Any>()),
+                ),
+                "hosts" to emptyList<Any>(),
+            ),
+        )
+
+        call("responsible") { mvc.get("$BASE/evidence") { it() } }.andExpect {
+            jsonPath("$.length()") { value(2) }
+        }
+        assertThat(countEvidence()).isEqualTo(2)
+        assertThat(announcedFor(tenant).map { it.outcome }).containsExactly(EvidenceOutcome.SATISFIED)
+    }
+
+    @ParameterizedTest
+    @CsvSource("caa", "dnssec")
+    fun `a recommendation that could not be checked does not stop the control from being satisfied`(check: String) {
+        activate()
+
+        complete(
+            lastJob().id,
+            result() + mapOf(
+                "domainChecks" to listOf(
+                    mapOf("check" to "spf", "outcome" to "PASS", "details" to emptyMap<String, Any>()),
+                    mapOf("check" to check, "outcome" to "UNKNOWN", "details" to mapOf("reason" to "dns_unavailable")),
+                ),
+                "hosts" to emptyList<Any>(),
+            ),
+        )
+
+        assertThat(announcedFor(tenant).map { it.controlIds }).containsExactly(setOf("PR.SP-1-B", "EP.EML-1"))
+    }
+
+    @Test
+    fun `a truncated check announces failures only`() {
+        activate()
+
+        complete(lastJob().id, result() + ("truncated" to true))
+
+        assertThat(announcedFor(tenant).map { it.outcome }).containsExactly(EvidenceOutcome.NOT_SATISFIED)
+    }
+
+    @Test
+    fun `deactivating withdraws the evidence`() {
+        activate()
+        complete(lastJob().id, result())
+        assertThat(withdrawals()).isEmpty()
+
+        call("consultant") { mvc.delete("$BASE/monitoring") { it() } }.andExpect { status { isNoContent() } }
+
+        assertThat(withdrawals().single().provider).isEqualTo("external-surface")
+    }
+
+    @Test
+    fun `authorizing a new domain withdraws the old domain's evidence`() {
+        activate()
+        complete(lastJob().id, result())
+        organization.domains[tenantId()] = "acme.com"
+
+        activate().andExpect { status { isAccepted() } }
+
+        assertThat(withdrawals()).hasSize(1)
     }
 
     @Test
@@ -383,7 +526,8 @@ class ExternalSurfaceIntegrationTest {
         complete(job, result())
 
         assertThat(countEvidence()).isEqualTo(3)
-        assertThat(announcedFor(tenant)).hasSize(2)
+        // spf and dnssec passed, tls_certificate failed.
+        assertThat(announcedFor(tenant)).hasSize(3)
     }
 
     @Test
@@ -602,6 +746,54 @@ class ExternalSurfaceIntegrationTest {
         assertThat(status(callerTenant = TenantId(UUID.randomUUID()))).isNull()
     }
 
+    // -- assistant fixes tool (ADR 0023): the guide's advice for what fails, never generated -----------------------
+
+    private fun fixes(
+        granted: Array<String> = arrayOf("external-surface:read"),
+        callerTenant: TenantId = tenantId(),
+        requestTenant: TenantId = tenantId(),
+    ): String? = outsideRequest {
+        val caller = AssistantCaller(
+            callerTenant,
+            object : Permissions { override fun has(resource: String, action: String) = "$resource:$action" in granted },
+            "someone",
+        )
+        tenants.runAs(requestTenant) { fixesTool.call(caller, emptyMap())?.facts }
+    }?.joinToString("\n") { "${it.label}: ${it.value}" }
+
+    @Test
+    fun `get_external_surface_fixes gives the remediation of each failing check, never hosts or details`() {
+        activate()
+        complete(lastJob().id, result())
+
+        val text = fixes()!!
+        val tls = RemediationGuide.forCheck("tls_certificate")!!
+
+        assertThat(text).contains("Certificado TLS: 1 servidor(es) em falha. ${tls.what} Porquê: ${tls.why} Como corrigir: ${tls.how}")
+            .doesNotContain("SPF").doesNotContain("DNSSEC")
+            .doesNotContain(DOMAIN).doesNotContain("expired")
+    }
+
+    @Test
+    fun `get_external_surface_fixes is null when nothing fails, or nothing is active`() {
+        assertThat(fixes()).isNull()
+
+        activate()
+        complete(lastJob().id, partialResult() + mapOf("hosts" to emptyList<Any>()))
+
+        assertThat(fixes()).isNull()
+    }
+
+    @Test
+    fun `get_external_surface_fixes is null without permission and for another organization`() {
+        activate()
+        complete(lastJob().id, result())
+
+        assertThat(fixes(granted = emptyArray())).isNull()
+        assertThat(fixes(requestTenant = TenantId(UUID.randomUUID()))).isNull()
+        assertThat(fixes(callerTenant = TenantId(UUID.randomUUID()))).isNull()
+    }
+
     // -- helpers ------------------------------------------------------------------------------------------------
 
     private fun call(role: String, request: ((MockHttpServletRequestDsl.() -> Unit)) -> ResultActionsDsl) =
@@ -651,6 +843,23 @@ class ExternalSurfaceIntegrationTest {
         ),
     )
 
+    private fun partialResult(): Map<String, Any?> {
+        fun check(id: String, outcome: String) = mapOf("check" to id, "outcome" to outcome, "details" to emptyMap<String, Any>())
+        return result() + mapOf(
+            "domainChecks" to listOf(check("spf", "PASS")),
+            "hosts" to listOf(
+                mapOf(
+                    "host" to DOMAIN, "role" to "primary",
+                    "checks" to listOf(check("tls_certificate", "PASS"), check("hsts", "FAIL")),
+                ),
+                mapOf("host" to "www.$DOMAIN", "role" to "www", "checks" to listOf(check("tls_certificate", "UNKNOWN"))),
+            ),
+        )
+    }
+
+    private fun withdrawals() =
+        events.stream(EvidenceWithdrawn::class.java).filter { it.tenantId.value.toString() == tenant }.toList()
+
     private fun put(jobId: UUID, result: Map<String, Any?>) {
         results.results[tenantId() to jobId] =
             JobResult(jobId, "evidence.collect", JobStatus.COMPLETED, 1, result, null, Instant.now())
@@ -691,6 +900,10 @@ class ExternalSurfaceIntegrationTest {
     private fun countEvidence(): Int = jdbc.queryForObject(
         "select count(*) from externalsurface.evidence where tenant_id = ?::uuid", Int::class.java, tenant,
     )!!
+
+    private fun mappingVersions(): List<Int> = jdbc.queryForList(
+        "select mapping_version from externalsurface.evidence where tenant_id = ?::uuid", Int::class.java, tenant,
+    ).requireNoNulls()
 
     private fun scheduleCount(): Int = jdbc.queryForObject(
         "select count(*) from externalsurface.collection_schedule where tenant_id = ?::uuid", Int::class.java, tenant,

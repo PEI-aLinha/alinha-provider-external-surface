@@ -53,7 +53,7 @@ def dmarc(resolver: Resolver, domain: str) -> CheckResult:
 
 def dkim(resolver: Resolver, domain: str) -> CheckResult:
     """PASS when a common selector has a key. Not finding one proves nothing (the selector may be another), so
-    it is UNKNOWN, never FAIL."""
+    it is UNKNOWN, never FAIL: by design when every selector was answered, not when one went unanswered."""
     unanswered = 0
     for selector in DKIM_SELECTORS:
         try:
@@ -61,13 +61,15 @@ def dkim(resolver: Resolver, domain: str) -> CheckResult:
                 return passed("dkim", selector=selector)
         except DnsUnavailable:
             unanswered += 1
-    return unknown("dkim", "dns_unavailable" if unanswered == len(DKIM_SELECTORS) else "no_known_selector")
+    if unanswered:
+        return unknown("dkim", "dns_unavailable")
+    return unknown("dkim", "no_known_selector", by_design=True)
 
 
 def mta_sts(resolver: Resolver, probe: Probe, domain: str) -> CheckResult:
     def run() -> CheckResult:
         if not resolver.lookup(domain, "MX").values:
-            return unknown("mta_sts", "no_mail")
+            return unknown("mta_sts", "no_mail", by_design=True)
         if not parsers.has_mta_sts_record(resolver.lookup(f"_mta-sts.{domain}", "TXT").values):
             return failed("mta_sts", reason="missing")
         host = f"mta-sts.{domain}"
